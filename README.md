@@ -1,5 +1,3 @@
-![ManyAsset](https://img.shields.io/badge/ManyAsset-Wiki-orange?logo=wikipedia)
-
 # ManyAnims
 <img alt="ManyAnims_Logo" src="https://github.com/user-attachments/assets/84fa9111-1a69-45e7-af82-a8e3b9b8be8f" />
 
@@ -8,9 +6,8 @@ ManyAnims is a batch animation exporter for Maya by [elfenliedtopfan5](https://g
 # 📌Info
 - ManyAnims supports:
    - Exporting anim_export and anim_bin.
-   - Importing .Cast (2022+ version ONLY) and .SEanims.
-- ManyAnims has two versions, one for python 2 (Maya 8.5 > 2021) and one for python 3 (Maya 2022+).
-   - Please note that only Maya 2020 and 2024 have been tested!
+   - Importing .Cast
+- ManyAnims only supports Maya 2022+.
 
 > [!IMPORTANT]
 > Version 1.2.0+ requires our version of [CODMayaTools](https://github.com/ManyAsset/CODMayaTools/releases)
