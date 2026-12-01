@@ -1,7 +1,6 @@
 import maya.cmds as cmds
 import os
 import sys
-import maya.utils
 import json
 
 # Global variables
@@ -15,11 +14,10 @@ export_cod4 = True
 export_bo3 = False
 # --- Add CAST LOGIC ---
 export_cast = False
-use_cast = True
-use_se_mode = False
 game_prefix = ""
 export_selected_only = False
 use_name_remap = False
+export_layered_additive = False
 
 # --- Save Settings ---
 SETTINGS_FILE = os.path.join(os.getenv("APPDATA"),"ManyAnims","manyanims_settings.json")
@@ -30,28 +28,26 @@ SETTINGS_FILE = os.path.join(os.getenv("APPDATA"),"ManyAnims","manyanims_setting
 
 #default settings
 settings = {
-    "use_cast": True,
-    "use_se_mode": False,
     "export_cod4": True,
     "export_bo3": False,
     "default_namespace": "",
     "import_location": "",
     "export_location": "",
     "game_prefix": "",
-    "use_name_remap": False
+    "use_name_remap": False,
+    "export_layered_additive": False
 }
 
 
 def ensure_setting_dir():
     """ENSURE THE MANYANIMS FOLDER EXISTS"""
     settings_dir = os.path.dirname(SETTINGS_FILE)
-    if not os.path.exists(settings_dir):
-        os.makedirs(settings_dir)
+    os.makedirs(settings_dir, exist_ok=True)
 
 
 def load_settings():
     """Load settings from JSON file, or create defaults if missing."""
-    global settings, use_cast, use_se_mode, export_cod4, export_bo3, default_namespace
+    global settings, export_cod4, export_bo3, default_namespace
 
     ensure_setting_dir()
 
@@ -60,6 +56,8 @@ def load_settings():
             with open(SETTINGS_FILE, "r") as f:
                 saved = json.load(f)
                 settings.update(saved)
+                for old_key in ("use_cast", "use_se_mode"):
+                    settings.pop(old_key, None)
                 print("[ManyAnims] Loaded settings:", settings)
         except Exception as e:
             print("[ManyAnims] Failed to load settings:", e)
@@ -67,8 +65,6 @@ def load_settings():
         save_settings()  # Save defaults on first run
 
     # Apply loaded values to globals
-    use_cast = settings.get("use_cast", True)
-    use_se_mode = settings.get("use_se_mode", False)
     export_cod4 = settings.get("export_cod4", True)
     export_bo3 = settings.get("export_bo3", False)
     default_namespace = settings.get("default_namespace", "")
@@ -78,18 +74,18 @@ def load_settings():
     global use_name_remap
 
     use_name_remap = settings.get("use_name_remap", False)
+    global export_layered_additive
+    export_layered_additive = settings.get("export_layered_additive", False)
 
     # --- If the menu already exists, update checkboxes visually ---
-    if cmds.menuItem("useCastMenuItem", exists=True):
-        cmds.menuItem("useCastMenuItem", edit=True, checkBox=use_cast)
-    if cmds.menuItem("useSEModeMenuItem", exists=True):
-        cmds.menuItem("useSEModeMenuItem", edit=True, checkBox=use_se_mode)
     if cmds.menuItem("cod4ExportMenuItem", exists=True):
         cmds.menuItem("cod4ExportMenuItem", edit=True, checkBox=export_cod4)
     if cmds.menuItem("bo3ExportMenuItem", exists=True):
         cmds.menuItem("bo3ExportMenuItem", edit=True, checkBox=export_bo3)
     if cmds.menuItem("nameRemapMenuItem", exists=True):
         cmds.menuItem("nameRemapMenuItem", edit=True, checkBox=use_name_remap)
+    if cmds.menuItem("layeredAdditiveMenuItem", exists=True):
+        cmds.menuItem("layeredAdditiveMenuItem", edit=True, checkBox=export_layered_additive)
 
 
 def save_settings():
@@ -104,25 +100,6 @@ def save_settings():
 
 
 # Plugin loading functions
-def add_setools_plugin_to_path():
-    maya_plugin_paths = os.getenv('MAYA_PLUG_IN_PATH')
-    
-    if not maya_plugin_paths:
-        print("Maya plugin path environment variable not set.")
-        return False
-
-    paths = maya_plugin_paths.split(';')
-
-    for path in paths:
-        plugin_path = os.path.join(path, 'SEToolsPlugin.py')
-        if os.path.isfile(plugin_path):
-            sys.path.append(path)
-            print("SEToolsPlugin.py found. Added to sys.path: %s" % path)
-            return True
-
-    print("SEToolsPlugin.py not found in the Maya plugin paths.")
-    return False
-
 def add_maya_scripts_to_sys_path():
     maya_script_paths = os.getenv('MAYA_SCRIPT_PATH')
 
@@ -130,7 +107,7 @@ def add_maya_scripts_to_sys_path():
         paths = maya_script_paths.split(os.pathsep)
         for path in paths:
             if path not in sys.path:
-                print("Adding %s to sys.path" % path)
+                print(f"Adding {path} to sys.path")
                 sys.path.append(path)
         return True
     else:
@@ -138,21 +115,13 @@ def add_maya_scripts_to_sys_path():
         return False
 
 # Initialize plugins
-plugin_found = add_setools_plugin_to_path()
-if plugin_found:
-    try:
-        import SEToolsPlugin
-        from SEToolsPlugin import __save_semodel__
-    except:
-        print("Failed to import SEToolsPlugin")
-
 if add_maya_scripts_to_sys_path():
     try:
         import CoDMayaTools
         from CoDMayaTools import OBJECT_NAMES, CreateXModelWindow, GeneralWindow_ExportSelected
         print("Successfully imported CoDMayaTools")
     except ImportError as e:
-        print("Error importing CoDMayaTools: %s" % str(e))
+        print(f"Error importing CoDMayaTools: {e}")
 else:
     print("Could not add Maya scripts to sys.path")
 
@@ -161,8 +130,8 @@ else:
 def select_anim_files_dialog(*args):
     global anim_path, selected_anim_files
 
-    file_filter = "*.cast" if use_cast else "*.seanim"
-    caption = "Select CAST Files to Export" if use_cast else "Select SEAnim Files to Export"
+    file_filter = "*.cast"
+    caption = "Select CAST Files to Export"
 
     # Start from saved import location if exists, otherwise project root
     start_dir = settings.get("import_location", "")
@@ -230,10 +199,7 @@ def on_treyarch_checked(*args):
     if cmds.menuItem(treyarch_checkbox, query=True, checkBox=True):
         cmds.menuItem(iw_sh_checkbox, edit=True, checkBox=False)
         if anim_path and export_path:
-            if use_cast:
-                load_cast_from_path(anim_path)
-            else:
-                load_seanim_from_path(anim_path)
+            load_cast_from_path(anim_path)
         else:
             cmds.confirmDialog(title="Error", message="Please select both Anim Path and Export Path first.", button=["OK"])
 
@@ -241,10 +207,7 @@ def on_iw_sh_checked(*args):
     if cmds.menuItem(iw_sh_checkbox, query=True, checkBox=True):
         cmds.menuItem(treyarch_checkbox, edit=True, checkBox=False)
         if anim_path and export_path:
-            if use_cast:
-                load_cast_from_path(anim_path)
-            else:
-                load_seanim_from_path(anim_path)
+            load_cast_from_path(anim_path)
         else:
             cmds.confirmDialog(title="Error", message="Please select both Anim Path and Export Path first.", button=["OK"])
 
@@ -254,7 +217,7 @@ def toggle_cod4_export(*args):
     export_bo3 = False
     cmds.menuItem("cod4ExportMenuItem", edit=True, checkBox=export_cod4)
     cmds.menuItem("bo3ExportMenuItem", edit=True, checkBox=export_bo3)
-    print("[ManyAnims] Export for CoD4: %s" % export_cod4)
+    print(f"[ManyAnims] Export for CoD4: {export_cod4}")
 
     # Save setting
     settings["export_cod4"] = export_cod4
@@ -306,10 +269,7 @@ def toggle_export_selected_only(*args):
         print("[ManyAnims] Auto-triggering export using selected joints...")
 
         # Trigger export loop
-        if use_cast:
-            load_cast_from_path(anim_path)
-        else:
-            load_seanim_from_path(anim_path)
+        load_cast_from_path(anim_path)
 
 
 def toggle_bo3_export(*args):
@@ -318,7 +278,7 @@ def toggle_bo3_export(*args):
     export_cod4 = False
     cmds.menuItem("bo3ExportMenuItem", edit=True, checkBox=export_bo3)
     cmds.menuItem("cod4ExportMenuItem", edit=True, checkBox=export_cod4)
-    print("[ManyAnims] Export for BO3: %s" % export_bo3)
+    print(f"[ManyAnims] Export for BO3: {export_bo3}")
 
     # Save setting
     settings["export_bo3"] = export_bo3
@@ -414,10 +374,7 @@ def trigger_export_if_all_selected():
     # --- NEW MODE: Live Selection Only ---
     if export_selected_only:
         if anim_path and export_path:
-            if use_cast:
-                load_cast_from_path(anim_path)
-            else:
-                load_seanim_from_path(anim_path)
+            load_cast_from_path(anim_path)
         else:
             cmds.confirmDialog(title="Error",
                                message="Please select both Anim Path and Export Path first.",
@@ -427,10 +384,7 @@ def trigger_export_if_all_selected():
     # --- ORIGINAL BEHAVIOR ---
     if normal_joints and ads_joints:
         if anim_path and export_path:
-            if use_cast:
-                load_cast_from_path(anim_path)
-            else:
-                load_seanim_from_path(anim_path)
+            load_cast_from_path(anim_path)
         else:
             cmds.confirmDialog(title="Error",
                                message="Please select both Anim Path and Export Path first.",
@@ -459,246 +413,10 @@ def remap_anim_names(name):
     return name
 
 
-def load_seanim_from_path(anim_path):
-    # Collect only .seanim files, even if selected_anim_files has mixed entries
-    files_to_process = [
-        f for f in (selected_anim_files or [
-            os.path.join(anim_path, f) for f in os.listdir(anim_path)
-        ])
-        if f.lower().endswith(".seanim")
-    ]
-
-    if not files_to_process:
-        cmds.confirmDialog(title="No Animations", message="No .seanim files to process.", button=["OK"])
-        return
-
-    progress_control = create_progress_bar(len(files_to_process))
-
-    for idx, anim_file_path in enumerate(files_to_process, 1):
-        anim_file = os.path.basename(anim_file_path)
-
-        # 🔒 Extra safety: skip if extension isn’t .seanim
-        if not anim_file_path.lower().endswith(".seanim"):
-            print(f"[ManyAnims] ⚠️ Skipping non-SEAnim file: {anim_file_path}")
-            continue
-
-        print("Loading animation file: %s" % anim_file_path)
-        SEToolsPlugin.__load_seanim__(anim_file_path, scene_time=False, blend_anim=False)
-
-        if export_selected_only:
-            method = "manual"
-        elif cmds.menuItem(treyarch_checkbox, query=True, checkBox=True):
-            method = "treyarch"
-        else:
-            method = "iw/sh"
-
-        export_xanim_file(
-            anim_file_path,
-            export_path,
-            method_type=method
-        )
-
-
-        update_progress_bar(progress_control, idx)
-
-    close_progress_bar()
-    print("Processed %d SEAnim animation(s)." % len(files_to_process))
-
-    # Reset scene after all SEAnims are processed
-    if hasattr(SEToolsPlugin, '__scene_resetanim__'):
-        print("[ManyAnims] Resetting scene after export...")
-        SEToolsPlugin.__scene_resetanim__()
-    else:
-        print("[ManyAnims] Warning: __scene_resetanim__ not found in SEToolsPlugin")
-
-    # --- Reset export mode checkboxes ---
-    cmds.menuItem(treyarch_checkbox, edit=True, checkBox=False)
-    cmds.menuItem(iw_sh_checkbox, edit=True, checkBox=False)
-    print("[ManyAnims] Reset Treyarch/IW-SH checkboxes after export.")
-    reset_export_selected_mode()
-
-
 original_save_reminder = CoDMayaTools.SaveReminder
 
 def modified_save_reminder(allow_unsaved=True):
     return True
-
-def export_xanim_file(input_file_path, output_directory, method_type="treyarch"):
-    ext = ".xanim_export" if export_cod4 else ".xanim_bin" if export_bo3 else ".xanim_export"
-    # --- CLEAN FILENAME (remap anim names) ---
-    base = os.path.basename(input_file_path).replace(".seanim", "")
-    if use_name_remap:
-        base = remap_anim_names(base) # Rename anim filename
-    base = apply_game_prefix(base)
-
-    # Re-append extension
-    output_file_path = os.path.join(output_directory, base + ext)
-
-    print(f"[ManyAnims] Remapped output filename → {output_file_path}")
-    print("Exporting to path: %s" % output_file_path)
-
-    filename_lower = os.path.basename(input_file_path).lower() # added on 18/02/26 - added support for ads anims that have base in the name is before was skipped.
-    is_ads = (
-        "ads_up" in filename_lower
-        or "ads_down" in filename_lower
-        or "ads_base_up" in filename_lower
-        or "ads_base_down" in filename_lower
-    )
-
-    # --- Joint selection logic ---
-    if method_type == "manual":
-
-        current_selection = cmds.ls(selection=True)
-
-        # -----------------------------
-        # Export Selected Only Mode
-        # -----------------------------
-        if export_selected_only:
-
-            if not current_selection:
-                cmds.confirmDialog(
-                    title="Error",
-                    message="Export Selected Only mode is enabled but no joints are selected!",
-                    button=["OK"]
-                )
-                return
-
-            print(f"[ManyAnims] Export Selected Only → Using current selection: {current_selection}")
-            cmds.select(clear=True)
-            for j in current_selection:
-                cmds.select(j, add=True, hierarchy=True)
-
-        # -----------------------------
-        # Standard Manual Mode
-        # -----------------------------
-        else:
-
-            if current_selection:
-                print(f"[ManyAnims] Manual Mode → Using current selection: {current_selection}")
-                cmds.select(current_selection)
-
-            else:
-                print("[ManyAnims] Manual Mode → No current selection. Falling back to stored joints.")
-
-                if is_ads and ads_joints:
-                    print(f"[ManyAnims] Using stored ADS joints: {ads_joints}")
-                    cmds.select(ads_joints)
-
-                elif normal_joints:
-                    print(f"[ManyAnims] Using stored Normal joints: {normal_joints}")
-                    cmds.select(normal_joints)
-
-                else:
-                    cmds.confirmDialog(
-                        title="Error",
-                        message="No joints selected and no stored joints available!",
-                        button=["OK"]
-                    )
-                    return
-
-    elif method_type == "treyarch":
-
-        if is_ads:
-            cmds.select(f"{default_namespace}:tag_view",
-                        f"{default_namespace}:tag_torso")
-        else:
-            cmds.select(f"{default_namespace}:tag_torso",
-                        f"{default_namespace}:tag_cambone",
-                        hierarchy=True)
-
-    elif method_type == "iw/sh":
-
-        if is_ads:
-            if cmds.objExists(f"{default_namespace}:tag_ads"):
-                cmds.select(f"{default_namespace}:tag_view",
-                            f"{default_namespace}:tag_ads")
-            else:
-                cmds.confirmDialog(
-                    title="Error",
-                    message=f"ADS joints ('{default_namespace}:tag_ads') not found!",
-                    button=["OK"]
-                )
-                return
-        else:
-            if cmds.objExists(f"{default_namespace}:tag_ads") and cmds.objExists(f"{default_namespace}:tag_cambone"):
-                cmds.select(f"{default_namespace}:tag_ads",
-                            f"{default_namespace}:tag_cambone",
-                            hierarchy=True)
-            else:
-                cmds.confirmDialog(
-                    title="Error",
-                    message=f"Required joints not found in namespace '{default_namespace}'!",
-                    button=["OK"]
-                )
-                return
-
-
-    # --- Setup CoDMayaTools for export ---
-    CoDMayaTools.SaveReminder = modified_save_reminder
-    CoDMayaTools.RefreshXAnimWindow()
-    
-    textFieldName = CoDMayaTools.OBJECT_NAMES['xanim'][0] + "_SaveToField"
-    cmds.textField(textFieldName, edit=True, text=output_file_path)
-    CoDMayaTools.SetFrames('xanim')
-    
-    fpsFieldName = CoDMayaTools.OBJECT_NAMES['xanim'][0] + "_FPSField"
-    cmds.intField(fpsFieldName, edit=True, value=30)
-    qualityField = CoDMayaTools.OBJECT_NAMES['xanim'][0] + "_qualityField"
-    cmds.intField(qualityField, edit=True, value=0)
-    CoDMayaTools.ReadNotetracks('xanim')
-
-    # --- Clean notetracks (RemoveAudioOneShot calls RefreshXAnimWindow internally,
-    #     which wipes the SaveToField — so we re-apply all export fields afterwards) ---
-    try:
-        CoDMayaTools.RemoveUnusableNotes('xanim')
-        print("[ManyAnims] Removed unusable notetracks.")
-    except Exception as e:
-        print(f"[ManyAnims] Failed to remove unusable notetracks: {e}")
-    try:
-        CoDMayaTools.RemoveAudioOneShot('xanim')
-        print("[ManyAnims] Stripped AudioOneShot prefixes from notetracks.")
-    except Exception as e:
-        print(f"[ManyAnims] Failed to strip AudioOneShot notetracks: {e}")
-
-    # Re-apply export fields that RefreshXAnimWindow may have wiped
-    cmds.textField(textFieldName, edit=True, text=output_file_path)
-    cmds.intField(fpsFieldName, edit=True, value=30)
-    cmds.intField(qualityField, edit=True, value=0)
-
-    # --- Suppress CoDMayaTools progress window ---
-    _original_window = cmds.window  # save original reference
-    _original_show_window = cmds.showWindow  # also intercept showWindow (safety)
-
-    def _silent_window(*args, **kwargs):
-        """Safely suppress CoDMayaTools progress window without recursion or visibility."""
-        name_arg = args[0] if args and isinstance(args[0], str) else ""
-        title = kwargs.get("title", "")
-
-        if (name_arg and name_arg.startswith("wprogress")) or ("Export" in title or "Progress" in title):
-            hidden_name = "wprogress_hidden_safe"
-            if not _original_window(hidden_name, exists=True):  # use original function only
-                _original_window(hidden_name,
-                                 title="Hidden Progress",
-                                 visible=False,
-                                 topEdge=-10000,
-                                 leftEdge=-10000,
-                                 widthHeight=(1, 1))
-            print(f"[ManyAnims] 🧩 Suppressing CoDMayaTools progress window: {name_arg or title}")
-            return hidden_name
-
-        return _original_window(*args, **kwargs)
-
-    try:
-        cmds.window = _silent_window
-        cmds.showWindow = lambda *args, **kwargs: None  # block forced popup
-        CoDMayaTools.GeneralWindow_ExportSelected('xanim', exportingMultiple=False)
-    finally:
-        cmds.window = _original_window
-        cmds.showWindow = _original_show_window
-        CoDMayaTools.ClearNotes('xanim')
-        CoDMayaTools.SaveReminder = original_save_reminder
-
-
 
 def show_about_dialog(*args):
     if cmds.window("manyanimsAboutWindow", exists=True):
@@ -707,7 +425,7 @@ def show_about_dialog(*args):
     try:
         if cmds.windowPref("manyanimsAboutWindow", exists=True):
             cmds.windowPref("manyanimsAboutWindow", remove=True)
-    except:
+    except Exception:
         pass
 
     window = cmds.window(
@@ -748,7 +466,7 @@ def show_about_dialog(*args):
 
     for version, desc in changelog:
         cmds.rowLayout(numberOfColumns=2, columnWidth2=(60, 460), columnAlign2=("left", "left"), columnOffset2=(0, 8))
-        cmds.text(label="v{}".format(version), font="boldLabelFont", align="left")
+        cmds.text(label=f"v{version}", font="boldLabelFont", align="left")
         cmds.text(label=desc, font="smallPlainLabelFont", align="left", wordWrap=True)
         cmds.setParent("..")  # rowLayout
         cmds.separator(style="none", height=5)
@@ -786,7 +504,7 @@ def open_namespace_dialog(*args):
     )
     if result == "OK":
         default_namespace = cmds.promptDialog(query=True, text=True)
-        print("[ManyAnims] Namespace set to: %s" % default_namespace)
+        print(f"[ManyAnims] Namespace set to: {default_namespace}")
 
 
 
@@ -801,34 +519,6 @@ def reset():
     except Exception as e:
         print(f"[ManyAnims] Reset failed: {e}")
 
-# --- Toggle CAST export ---
-def toggle_use_cast(*args):
-    global use_cast, use_se_mode
-    use_cast = not use_cast
-    use_se_mode = not use_cast  # Opposite
-    cmds.menuItem("useCastMenuItem", edit=True, checkBox=use_cast)
-    cmds.menuItem("useSEModeMenuItem", edit=True, checkBox=use_se_mode)
-    print(f"[ManyAnims] CAST Mode: {use_cast}, SE Mode: {use_se_mode}")
-
-    # Save to settings
-    settings["use_cast"] = use_cast
-    settings["use_se_mode"] = use_se_mode
-    save_settings()
-
-def toggle_se_mode(*args):
-    global use_se_mode, use_cast
-    use_se_mode = not use_se_mode
-    use_cast = not use_se_mode  # Opposite
-    cmds.menuItem("useSEModeMenuItem", edit=True, checkBox=use_se_mode)
-    cmds.menuItem("useCastMenuItem", edit=True, checkBox=use_cast)
-    print(f"[ManyAnims] SE Mode: {use_se_mode}, CAST Mode: {use_cast}")
-
-    # Save to settings
-    settings["use_se_mode"] = use_se_mode
-    settings["use_cast"] = use_cast
-    save_settings()
-
-
 def toggle_name_remap(*args):
     global use_name_remap
 
@@ -839,6 +529,35 @@ def toggle_name_remap(*args):
     save_settings()
 
     print(f"[ManyAnims] Filename Remapping Enabled: {use_name_remap}")
+
+
+def toggle_layered_additive(*args):
+    global export_layered_additive
+
+    export_layered_additive = not export_layered_additive
+    cmds.menuItem("layeredAdditiveMenuItem", edit=True, checkBox=export_layered_additive)
+
+    settings["export_layered_additive"] = export_layered_additive
+    save_settings()
+
+    print(f"[ManyAnims] Export Layered Additives: {export_layered_additive}")
+
+
+def most_recent_scene():
+    """Most recent file from File > Recent Files (falls back to the open scene)."""
+    recent = cmds.optionVar(q="RecentFilesList") if cmds.optionVar(exists="RecentFilesList") else []
+    if isinstance(recent, str):
+        recent = [recent]
+    for path in reversed(recent or []):
+        if path and os.path.exists(path):
+            return path
+    return cmds.file(q=True, sceneName=True) or None
+
+
+def reload_scene(path):
+    """Re-open the scene so the next layered additive starts from the saved base anim."""
+    print(f"[ManyAnims] Layered additive → re-opening scene: {path}")
+    cmds.file(path, open=True, force=True)
 
 
 
@@ -911,6 +630,26 @@ def load_cast_from_path(anim_path):
         cmds.confirmDialog(title="No Animations", message="No .cast files to process.", button=["OK"])
         return
 
+    # --- Layered additives: the scene is re-opened after every anim
+    reload_path = None
+    if export_layered_additive:
+        reload_path = most_recent_scene()
+        if not reload_path:
+            cmds.confirmDialog(title="Error",
+                               message="Export Layered Additives needs a saved scene to re-open.\n"
+                                       "Save the scene with the base anim loaded first.",
+                               button=["OK"])
+            return
+        if cmds.file(q=True, modified=True):
+            answer = cmds.confirmDialog(title="Unsaved Changes",
+                                        message=f"The scene is re-opened after every anim:\n{reload_path}\n\n"
+                                                "Unsaved changes will be lost.",
+                                        button=["Continue", "Cancel"],
+                                        defaultButton="Cancel", cancelButton="Cancel",
+                                        dismissString="Cancel")
+            if answer != "Continue":
+                return
+
     progress_control = create_progress_bar(len(files_to_process))
 
     # --- Cache original manual selection BEFORE CAST modifies it
@@ -918,11 +657,16 @@ def load_cast_from_path(anim_path):
 
     for idx, cast_file_path in enumerate(files_to_process, 1):
         cast_file = os.path.basename(cast_file_path)
+
+        # --- Layered additives: start every anim after the first from the re-opened scene
+        if export_layered_additive and idx > 1:
+            reload_scene(reload_path)
+
         print(f"[ManyAnims] Loading CAST animation: {cast_file_path}")
 
-        # --- Clear animation keys
+        # --- Clear animation keys (kept for layered additives, the base anim stays on the rig)
         joints = cmds.ls(type="joint")
-        if joints:
+        if joints and not export_layered_additive:
             cmds.cutKey(joints, time=(), option="keys")
 
 
@@ -987,6 +731,18 @@ def load_cast_from_path(anim_path):
             or "ads_base_up" in fname
             or "ads_base_down" in fname
         )
+
+        # --- Layered additives (IW/SH): tag_ads1 becomes tag_ads for the export
+        if export_layered_additive and method_type == "iw/sh":
+            ads1 = f"{default_namespace}:tag_ads1"
+            ads = f"{default_namespace}:tag_ads"
+            if cmds.objExists(ads1):
+                if cmds.objExists(ads):
+                    cmds.rename(ads, f"{default_namespace}:tag_ads_base")
+                cmds.rename(ads1, ads)
+                print(f"[ManyAnims] Layered additive → renamed {ads1} to {ads}")
+            else:
+                print(f"[ManyAnims] Layered additive → {ads1} not found, exporting tag_ads as is")
 
         # --- Joint selection
         try:
@@ -1138,12 +894,15 @@ def load_cast_from_path(anim_path):
     close_progress_bar()
     print(f"[ManyAnims]  Processed {len(files_to_process)} CAST animation(s).")
 
-    # --- Reset scene to default
-    try:
-        castplugin.utilityClearAnimation()
-        print("[ManyAnims] Scene cleared after CAST export.")
-    except Exception as e:
-        print(f"[ManyAnims]  Scene reset failed after CAST export: {e}")
+    # --- Reset scene to default (layered additives: re-open the scene instead)
+    if export_layered_additive:
+        reload_scene(reload_path)
+    else:
+        try:
+            castplugin.utilityClearAnimation()
+            print("[ManyAnims] Scene cleared after CAST export.")
+        except Exception as e:
+            print(f"[ManyAnims]  Scene reset failed after CAST export: {e}")
 
     # --- Reset mode checkboxes
     cmds.menuItem(treyarch_checkbox, edit=True, checkBox=False)
@@ -1197,9 +956,6 @@ def create_menu():
     cmds.menuItem("cod4ExportMenuItem", label="Export .xanim_export", checkBox=export_cod4, command=toggle_cod4_export)
     cmds.menuItem("bo3ExportMenuItem", label="Export .xanim_bin", checkBox=export_bo3, command=toggle_bo3_export)
     cmds.menuItem(divider=True)
-    cmds.menuItem("useCastMenuItem", label="Import .CAST", checkBox=use_cast, command=toggle_use_cast)
-    cmds.menuItem("useSEModeMenuItem", label="Import .SE", checkBox=use_se_mode, command=toggle_se_mode)
-    cmds.menuItem(divider=True)
     cmds.menuItem(label="Set Import Location...", command=lambda *args: set_import_location())
     cmds.menuItem(label="Set Export Location...", command=lambda *args: set_export_location())
     cmds.menuItem(divider=True)
@@ -1207,6 +963,10 @@ def create_menu():
                 label="Anim Auto Rename",
                 checkBox=use_name_remap,
                 command=toggle_name_remap)
+    cmds.menuItem("layeredAdditiveMenuItem",
+                label="Export Layered Additives",
+                checkBox=export_layered_additive,
+                command=toggle_layered_additive)
 
     cmds.setParent("manyAnimsMenu", menu=True)
     cmds.menuItem(label="About", command=show_about_dialog)
